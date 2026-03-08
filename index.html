@@ -1,0 +1,996 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hannibal Barca — The Second Punic War</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600&family=Barlow:wght@400;500&family=IBM+Plex+Mono:wght@400;500&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --amber:    #c8922a;
+    --amber-l:  #e8b050;
+    --red:      #a93226;
+    --olive:    #4a5240;
+    --olive-l:  #7a8c6a;
+    --slate:    #2c5f7a;
+    --ink:      #0c0a07;
+    --paper:    #f0e8d0;
+    --muted:    rgba(240,232,208,0.5);
+    --panel-w:  400px;
+    --gold:     #b8962a;
+  }
+
+  html, body { height: 100%; overflow: hidden; background: var(--ink); }
+
+  #map {
+    position: fixed; inset: 0; z-index: 1;
+    background: #090c10;
+    transition: right 0.4s cubic-bezier(0.16,1,0.3,1);
+  }
+  body.panel-open #map { right: var(--panel-w); }
+
+  /* ── Header ── */
+  #header {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 1000;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 24px;
+    background: linear-gradient(to bottom, rgba(12,10,7,0.97) 0%, transparent 100%);
+    pointer-events: none;
+  }
+  #header-left h1 {
+    font-family: 'Oswald', sans-serif; font-weight: 600;
+    font-size: 18px; letter-spacing: 0.16em; color: var(--amber);
+    text-shadow: 0 0 24px rgba(200,146,42,0.5);
+  }
+  #header-left .sub {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10px; color: var(--muted); letter-spacing: 0.14em;
+    text-transform: uppercase; margin-top: 3px;
+  }
+  #zoom-hint {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10px; color: rgba(200,146,42,0.45); letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+
+  /* ── Legend ── */
+  #legend {
+    position: fixed; bottom: 24px; left: 24px; z-index: 1000;
+    background: rgba(12,10,7,0.90); border: 1px solid rgba(200,146,42,0.2);
+    padding: 14px 18px; font-family: 'IBM Plex Mono', monospace;
+    pointer-events: none;
+  }
+  #legend .leg-title {
+    font-size: 9px; color: var(--amber); letter-spacing: 0.2em;
+    text-transform: uppercase; margin-bottom: 10px;
+  }
+  .leg-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .leg-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+  .leg-line { width: 20px; height: 0; flex-shrink: 0; }
+  .leg-label { font-size: 9px; color: var(--muted); letter-spacing: 0.08em; }
+
+  /* ── Sources button ── */
+  #sources-btn {
+    position: fixed; bottom: 24px; right: 24px; z-index: 1000;
+    background: rgba(12,10,7,0.90); border: 1px solid rgba(200,146,42,0.35);
+    color: var(--amber); font-family: 'IBM Plex Mono', monospace;
+    font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase;
+    padding: 10px 16px; cursor: pointer;
+    transition: background 0.2s, border-color 0.2s;
+  }
+  #sources-btn:hover { background: rgba(200,146,42,0.1); border-color: rgba(200,146,42,0.6); }
+  body.sources-open #sources-btn { display: none; }
+
+  /* ── Sources Panel ── */
+  #sources-panel {
+    position: fixed; bottom: 0; left: 0; right: 0; z-index: 900;
+    max-height: 42vh;
+    background: rgba(12,10,7,0.97);
+    border-top: 1px solid rgba(200,146,42,0.25);
+    transform: translateY(100%);
+    transition: transform 0.4s cubic-bezier(0.16,1,0.3,1);
+    display: flex; flex-direction: column;
+  }
+  body.sources-open #sources-panel { transform: translateY(0); }
+  body.panel-open.sources-open #sources-panel { right: var(--panel-w); }
+
+  #sources-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 28px 10px;
+    border-bottom: 1px solid rgba(200,146,42,0.12);
+    flex-shrink: 0;
+  }
+  #sources-header h2 {
+    font-family: 'Oswald', sans-serif; font-weight: 600;
+    font-size: 12px; letter-spacing: 0.2em; color: var(--amber); text-transform: uppercase;
+  }
+  #sources-close {
+    background: none; border: 1px solid rgba(200,146,42,0.3);
+    color: var(--amber); font-size: 14px; width: 24px; height: 24px;
+    cursor: pointer; font-family: 'IBM Plex Mono', monospace;
+    display: flex; align-items: center; justify-content: center;
+    transition: background 0.15s;
+  }
+  #sources-close:hover { background: rgba(200,146,42,0.1); }
+  #sources-scroll {
+    overflow-x: auto; overflow-y: hidden;
+    display: flex; gap: 0; flex-shrink: 1;
+    padding: 20px 28px 24px;
+    scroll-behavior: smooth;
+  }
+  #sources-scroll::-webkit-scrollbar { height: 3px; }
+  #sources-scroll::-webkit-scrollbar-track { background: transparent; }
+  #sources-scroll::-webkit-scrollbar-thumb { background: rgba(200,146,42,0.3); }
+
+  .historian-card {
+    flex-shrink: 0; width: 280px; margin-right: 20px;
+    border: 1px solid rgba(200,146,42,0.15);
+    padding: 16px; background: rgba(200,146,42,0.03);
+    transition: border-color 0.2s;
+  }
+  .historian-card:hover { border-color: rgba(200,146,42,0.35); }
+  .hist-name {
+    font-family: 'Oswald', sans-serif; font-weight: 600;
+    font-size: 14px; letter-spacing: 0.04em; color: var(--amber); margin-bottom: 2px;
+  }
+  .hist-dates {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 9px; color: rgba(240,232,208,0.35); letter-spacing: 0.1em; margin-bottom: 10px;
+  }
+  .hist-tag {
+    display: inline-block;
+    font-family: 'IBM Plex Mono', monospace; font-size: 8px; letter-spacing: 0.1em;
+    text-transform: uppercase; padding: 2px 7px; margin-bottom: 10px;
+    border: 1px solid;
+  }
+  .tag-primary   { color: #5dade2; border-color: rgba(93,173,226,0.4); }
+  .tag-eyewitness{ color: #58d68d; border-color: rgba(88,214,141,0.4); }
+  .tag-roman     { color: #ec7063; border-color: rgba(236,112,99,0.4); }
+  .tag-lost      { color: rgba(240,232,208,0.4); border-color: rgba(240,232,208,0.15); }
+  .tag-epic      { color: #f0b27a; border-color: rgba(240,178,122,0.4); }
+
+  .hist-body {
+    font-family: 'Barlow', sans-serif; font-size: 12px; line-height: 1.65;
+    color: rgba(240,232,208,0.7); margin-bottom: 12px;
+  }
+  .hist-quote {
+    font-family: 'Barlow', sans-serif; font-size: 11.5px; font-style: italic;
+    line-height: 1.6; color: rgba(200,146,42,0.8);
+    border-left: 2px solid rgba(200,146,42,0.3); padding-left: 10px;
+  }
+
+  /* ── Markers ── */
+  .marker-pin {
+    width: 26px; height: 26px; border-radius: 50% 50% 50% 0;
+    transform: rotate(-45deg);
+    display: flex; align-items: center; justify-content: center;
+    border: 2px solid; cursor: pointer;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.7);
+    transition: transform 0.2s, box-shadow 0.2s;
+  }
+  .marker-pin:hover { transform: rotate(-45deg) scale(1.15); box-shadow: 0 4px 16px rgba(0,0,0,0.9); }
+  .marker-pin .pin-icon { transform: rotate(45deg); font-size: 11px; line-height: 1; }
+
+  .marker-battle   { background: rgba(169,50,38,0.88);   border-color: #e74c3c; }
+  .marker-city     { background: rgba(74,82,64,0.88);    border-color: #7a8c6a; }
+  .marker-route    { background: rgba(44,95,122,0.88);   border-color: #5dade2; }
+  .marker-siege    { background: rgba(150,90,20,0.88);   border-color: #c8922a; }
+  .marker-defeat   { background: rgba(90,20,80,0.88);    border-color: #9b59b6; }
+  .marker-standoff { background: rgba(30,80,70,0.88);    border-color: #1abc9c; }
+
+  .marker-sm .marker-pin { width: 16px; height: 16px; }
+  .marker-sm .pin-icon   { font-size: 7px; }
+
+  /* ── Side panel ── */
+  #panel {
+    position: fixed; top: 0; right: 0; bottom: 0; width: var(--panel-w);
+    z-index: 500; background: #100e0b;
+    border-left: 1px solid rgba(200,146,42,0.2);
+    transform: translateX(100%);
+    transition: transform 0.4s cubic-bezier(0.16,1,0.3,1);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  body.panel-open #panel { transform: translateX(0); }
+
+  #panel-close {
+    position: absolute; top: 16px; right: 16px;
+    background: none; border: 1px solid rgba(200,146,42,0.3);
+    color: var(--amber); font-size: 16px; width: 28px; height: 28px;
+    cursor: pointer; font-family: 'IBM Plex Mono', monospace;
+    display: flex; align-items: center; justify-content: center;
+    transition: background 0.15s;
+  }
+  #panel-close:hover { background: rgba(200,146,42,0.1); }
+
+  #panel-scroll { flex: 1; overflow-y: auto; padding: 28px 28px 40px; }
+  #panel-scroll::-webkit-scrollbar { width: 3px; }
+  #panel-scroll::-webkit-scrollbar-track { background: transparent; }
+  #panel-scroll::-webkit-scrollbar-thumb { background: rgba(200,146,42,0.3); }
+
+  .panel-type {
+    font-family: 'IBM Plex Mono', monospace; font-size: 9px;
+    letter-spacing: 0.2em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px;
+  }
+  #panel-name {
+    font-family: 'Oswald', sans-serif; font-weight: 600;
+    font-size: 26px; line-height: 1.1; color: var(--amber);
+    margin-bottom: 4px; letter-spacing: 0.04em;
+  }
+  .panel-coords {
+    font-family: 'IBM Plex Mono', monospace; font-size: 9px;
+    color: rgba(240,232,208,0.25); letter-spacing: 0.1em; margin-bottom: 20px;
+  }
+  .panel-divider { height: 1px; background: rgba(200,146,42,0.15); margin: 20px 0; }
+  #panel-summary {
+    font-family: 'Barlow', sans-serif; font-size: 14px; line-height: 1.75;
+    color: rgba(240,232,208,0.82); margin-bottom: 8px;
+  }
+  .panel-source-line {
+    font-family: 'IBM Plex Mono', monospace; font-size: 9px;
+    color: rgba(200,146,42,0.5); letter-spacing: 0.08em; margin-top: 8px;
+  }
+  .panel-quote {
+    font-family: 'Barlow', sans-serif; font-size: 13px; font-style: italic;
+    line-height: 1.65; color: rgba(200,146,42,0.75);
+    border-left: 2px solid rgba(200,146,42,0.3); padding-left: 12px;
+    margin: 16px 0;
+  }
+  .timeline-title {
+    font-family: 'IBM Plex Mono', monospace; font-size: 9px;
+    letter-spacing: 0.2em; text-transform: uppercase; color: var(--amber); margin-bottom: 16px;
+  }
+  .timeline { position: relative; padding-left: 20px; }
+  .timeline::before {
+    content: ''; position: absolute; left: 6px; top: 6px; bottom: 6px;
+    width: 1px; background: rgba(200,146,42,0.2);
+  }
+  .tl-item { position: relative; margin-bottom: 18px; }
+  .tl-dot {
+    position: absolute; left: -17px; top: 5px;
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--amber); border: 1px solid var(--amber-l);
+  }
+  .tl-date {
+    font-family: 'IBM Plex Mono', monospace; font-size: 9px;
+    color: var(--amber); letter-spacing: 0.08em; margin-bottom: 3px;
+  }
+  .tl-event {
+    font-family: 'Barlow', sans-serif; font-size: 13px; line-height: 1.6;
+    color: rgba(240,232,208,0.75);
+  }
+  .conn-title {
+    font-family: 'IBM Plex Mono', monospace; font-size: 9px;
+    letter-spacing: 0.2em; text-transform: uppercase; color: var(--amber); margin-bottom: 12px;
+  }
+  .conn-item {
+    display: flex; align-items: center; gap: 10px; margin-bottom: 8px;
+    cursor: pointer; padding: 6px 8px; transition: background 0.15s;
+  }
+  .conn-item:hover { background: rgba(200,146,42,0.07); }
+  .conn-arrow { font-size: 10px; color: rgba(169,50,38,0.7); }
+  .conn-name {
+    font-family: 'Oswald', sans-serif; font-weight: 500; font-size: 13px;
+    color: rgba(240,232,208,0.7); transition: color 0.15s; letter-spacing: 0.03em;
+  }
+  .conn-item:hover .conn-name { color: var(--amber); }
+  .conn-reason {
+    font-family: 'IBM Plex Mono', monospace; font-size: 9px;
+    color: rgba(240,232,208,0.3); letter-spacing: 0.05em;
+  }
+
+  /* Leaflet overrides */
+  .leaflet-container { background: #090c10 !important; font-family: 'IBM Plex Mono', monospace; }
+  .leaflet-control-zoom { border: 1px solid rgba(200,146,42,0.3) !important; }
+  .leaflet-control-zoom a {
+    background: rgba(12,10,7,0.92) !important; color: var(--amber) !important;
+    border-color: rgba(200,146,42,0.3) !important; font-family: 'IBM Plex Mono', monospace !important;
+  }
+  .leaflet-control-zoom a:hover { background: rgba(200,146,42,0.1) !important; }
+  .leaflet-control-attribution { display: none; }
+
+  @keyframes dash { to { stroke-dashoffset: -20; } }
+  .leaflet-overlay-pane svg path.animated-line { animation: dash 1.5s linear infinite; }
+</style>
+</head>
+<body>
+
+<div id="header">
+  <div id="header-left">
+    <h1>HANNIBAL BARCA — THE SECOND PUNIC WAR</h1>
+    <div class="sub">218 – 201 BC &nbsp;·&nbsp; Zoom in to reveal locations &nbsp;·&nbsp; Click to explore</div>
+  </div>
+  <div id="zoom-hint">Zoom: <span id="zoom-val">5</span></div>
+</div>
+
+<div id="map"></div>
+
+<div id="legend">
+  <div class="leg-title">Legend</div>
+  <div class="leg-row"><div class="leg-dot" style="background:#e74c3c"></div><span class="leg-label">Major Battle</span></div>
+  <div class="leg-row"><div class="leg-dot" style="background:#7a8c6a"></div><span class="leg-label">City / Capital</span></div>
+  <div class="leg-row"><div class="leg-dot" style="background:#5dade2"></div><span class="leg-label">March Waypoint</span></div>
+  <div class="leg-row"><div class="leg-dot" style="background:#c8922a"></div><span class="leg-label">Siege</span></div>
+  <div class="leg-row"><div class="leg-dot" style="background:#9b59b6"></div><span class="leg-label">Hannibal Defeated</span></div>
+  <div class="leg-row"><div class="leg-dot" style="background:#1abc9c"></div><span class="leg-label">Hannibal Checked</span></div>
+  <div class="leg-row">
+    <div class="leg-line" style="border-top: 2px dashed rgba(200,146,42,0.7); width:20px; height:0;"></div>
+    <span class="leg-label">March Route</span>
+  </div>
+</div>
+
+<button id="sources-btn" onclick="toggleSources()">📜 Ancient Sources</button>
+
+<!-- Sources Panel -->
+<div id="sources-panel">
+  <div id="sources-header">
+    <h2>📜 Ancient Historians — Who Wrote About Hannibal</h2>
+    <button id="sources-close" onclick="toggleSources()">✕</button>
+  </div>
+  <div id="sources-scroll">
+
+    <div class="historian-card">
+      <div class="hist-name">Sosylus of Lacedaemon</div>
+      <div class="hist-dates">fl. 218–202 BC</div>
+      <span class="hist-tag tag-eyewitness">Eyewitness · Traveled with Hannibal</span>
+      <div class="hist-body">The rarest and most remarkable source: Sosylus was Hannibal's personal Greek tutor and secretary, and he traveled with the army throughout the entire campaign. He wrote "Hannibaliká" in 7 books — the only contemporary account from inside Hannibal's camp. Almost entirely lost. One papyrus fragment (discovered in Egypt, Ghoran/Faiyum, 1902) survives, describing a naval engagement in Spanish waters. No ancient author who quotes him suggests he was anything but a direct participant.</div>
+      <div class="hist-quote">"Sosylus, who was Hannibal's tutor in the Greek language, accompanied him until his death and wrote a history of his deeds." — Cornelius Nepos, Life of Hannibal</div>
+    </div>
+
+    <div class="historian-card">
+      <div class="hist-name">Silenos of Kale Akte</div>
+      <div class="hist-dates">fl. 218–202 BC</div>
+      <span class="hist-tag tag-eyewitness">Eyewitness · Hannibal's Companion</span>
+      <div class="hist-body">A Greek historian from Kale Akte in Sicily, Silenos also traveled with Hannibal's army throughout the Italian campaign and wrote his own history. His work is entirely lost. Cornelius Nepos says he "had access to Hannibal's most secret intentions." Cicero records a dream of Hannibal that Silenos preserved — Hannibal dreamed he was summoned before Jupiter, who gave him a divine guide; the guide warned him not to look back. He looked back and saw a vast serpent devastating Italy behind him. He asked the god what it was: "The devastation of Italy. Proceed and ask no more."</div>
+      <div class="hist-quote">"Silenos wrote that he followed Hannibal with the greatest care and had access to his most secret deliberations." — Cornelius Nepos, Life of Hannibal</div>
+    </div>
+
+    <div class="historian-card">
+      <div class="hist-name">Polybius</div>
+      <div class="hist-dates">c. 200 – 118 BC</div>
+      <span class="hist-tag tag-primary">Primary — Most Reliable</span>
+      <div class="hist-body">A Greek historian taken as a hostage to Rome after the battle of Pydna (168 BC), Polybius became close friends with Scipio Aemilianus — grandson of the man who defeated Hannibal. He had direct access to participants, veterans, and documents. He visited battlefields personally, including the Alps crossing, and was scathing about less rigorous historians like Fabius Pictor. His "Histories" (Books 1–15 on the Punic Wars) are the most sober and analytically rigorous account we have.</div>
+      <div class="hist-quote">"What general of history has shown better judgment in choosing his ground? What general has better used the advantages of time and place? What commander has moved his army more swiftly, and with fewer losses, through difficult terrain?" — Polybius, Histories XI</div>
+    </div>
+
+    <div class="historian-card">
+      <div class="hist-name">Titus Livius (Livy)</div>
+      <div class="hist-dates">59 BC – 17 AD</div>
+      <span class="hist-tag tag-roman">Roman — Pro-Rome, Most Detailed</span>
+      <div class="hist-body">Livy's "Ab Urbe Condita" (From the Foundation of the City) devotes five entire books (21–30) to the Hannibalic War — the fullest surviving narrative. Written about 210 years after events, Livy used Polybius, Fabius Pictor, and other now-lost sources. He is openly biased in Rome's favor and sometimes hostile to Hannibal — but he also gives Hannibal some of the greatest passages in Latin literature. His portrait of Hannibal's character in Book 21 remains one of antiquity's most vivid sketches of a military genius.</div>
+      <div class="hist-quote">"He was first to enter the battle and last to abandon the field. He combined extreme daring with extreme caution. No labour could exhaust his body or overcome his spirit. He could endure alike heat and cold. The amount he ate and drank was governed by natural desire and not by pleasure." — Livy, Ab Urbe Condita, Book 21</div>
+    </div>
+
+    <div class="historian-card">
+      <div class="hist-name">Cincius Alimentus</div>
+      <div class="hist-dates">fl. 209 BC</div>
+      <span class="hist-tag tag-primary">Near-Contemporary — Captured by Hannibal</span>
+      <div class="hist-body">One of the strangest sources: Cincius Alimentus was a Roman praetor who was captured by Hannibal in battle and held as a prisoner. He later wrote a Roman history (in Greek) and claimed that Hannibal personally told him the figures for losses crossing the Alps. This makes him, technically, the closest thing to a first-hand Roman source — a man who sat across from Hannibal and asked him questions. His work survives only in quotations by Livy, who cites him for the Alps casualty figure of 36,000 men lost.</div>
+      <div class="hist-quote">"Cincius Alimentus, who records that he was captured by Hannibal, is the authority I would follow most... he states that Hannibal told him that after crossing the Rhône, he lost 36,000 men and a large number of horses." — Livy, Ab Urbe Condita, Book 21</div>
+    </div>
+
+    <div class="historian-card">
+      <div class="hist-name">Fabius Pictor</div>
+      <div class="hist-dates">fl. 215 BC</div>
+      <span class="hist-tag tag-roman">Roman — Contemporary, Heavily Biased</span>
+      <div class="hist-body">The first Roman historian, Fabius Pictor was a senator who wrote in Greek — signaling his audience were educated Greeks skeptical of Roman claims. He was sent by the Senate to consult the oracle at Delphi after the disaster at Cannae. His history is the earliest Roman account of the Punic Wars and was used by nearly all later writers. Polybius explicitly criticizes him for anti-Carthaginian bias, writing that he "systematically falsified to favor Rome." His work is entirely lost except in quotations.</div>
+      <div class="hist-quote">"Fabius Pictor, who was present in those times, I am obliged to mention — while noting that he everywhere assigns to his own people whatever gives them credit, and to the enemy whatever is discreditable." — Polybius, Histories I</div>
+    </div>
+
+    <div class="historian-card">
+      <div class="hist-name">Cornelius Nepos</div>
+      <div class="hist-dates">c. 110 – 25 BC</div>
+      <span class="hist-tag tag-primary">Surviving Biography</span>
+      <div class="hist-body">Nepos wrote "De Viris Illustribus" (On Famous Men), including a short but complete biography of Hannibal that survives intact — making it one of the oldest surviving ancient biographies. He drew on Sosylus, Silenos, and other sources, and preserves details found nowhere else, including Silenos' account of Hannibal's prophetic dream and the quote about Hannibal and his tutor Sosylus. Essential for preserving references to the lost eyewitness sources.</div>
+      <div class="hist-quote">"He surpassed all commanders of all nations in this: that, although he fought against the Romans for sixteen years, he never dismissed his army to winter quarters without keeping them under his personal command." — Cornelius Nepos, Life of Hannibal</div>
+    </div>
+
+    <div class="historian-card">
+      <div class="hist-name">Appian of Alexandria</div>
+      <div class="hist-dates">c. 95 – 165 AD</div>
+      <span class="hist-tag tag-primary">Greek Historian — Hannibalic War</span>
+      <div class="hist-body">A Greek historian who served as a Roman administrator in Egypt, Appian wrote "Roman History" organized by theater of war. His "Hannibalic War" (Annibaike) and "Iberian Affairs" (Iberike) survive and contain important details, particularly on the Spanish theater and the final peace negotiations. His "Libyke" (Libyan affairs) covers the African theater and Scipio's final campaign.</div>
+      <div class="hist-quote">"Hannibal was considered to excel all generals in shrewdness, while Scipio excelled in everything. Those who compared them together said that Scipio was the more kingly, Hannibal the greater soldier." — Appian, Annibaike</div>
+    </div>
+
+    <div class="historian-card">
+      <div class="hist-name">Plutarch</div>
+      <div class="hist-dates">c. 46 – 119 AD</div>
+      <span class="hist-tag tag-primary">Parallel Lives — Antagonists</span>
+      <div class="hist-body">Plutarch wrote no Life of Hannibal — he was Greek, writing biographies of Greeks and Romans in parallel pairs. But his Lives of Fabius Maximus, Marcellus, and Flamininus (all of whom fought Hannibal) contain crucial anecdotes and strategic analysis. His Fabius preserves the famous story of Hannibal's trick of tying torches to cattle horns to fool Roman guards. His Marcellus records the first Roman general to stand his ground against Hannibal in the field.</div>
+      <div class="hist-quote">"Fabius, not trusting to fortune, nor thinking it probable that Hannibal could be overcome by equal force, resolved to war with him by delay, fasting, and wearing, as if with a slow fever." — Plutarch, Life of Fabius Maximus</div>
+    </div>
+
+    <div class="historian-card">
+      <div class="hist-name">Silius Italicus</div>
+      <div class="hist-dates">c. 28 – 103 AD</div>
+      <span class="hist-tag tag-epic">Epic Poem — Punica</span>
+      <div class="hist-body">A Roman senator and poet, Silius Italicus wrote "Punica" — 12,200 lines of Latin epic, the longest surviving poem in Latin and a complete account of the Second Punic War. Not a historical source in the strict sense, it was modeled on Virgil's Aeneid and drawn from Livy and earlier writers. But it preserves dramatic versions of key events and includes details — like Hannibal throwing his javelin over the walls of Rome — that Silius derived from now-lost sources. He reportedly owned Virgil's tomb and worshipped it.</div>
+      <div class="hist-quote">"Jupiter himself marvels at this man born to test Rome to her limits, this scourge sent from Africa's burning shore to prove that fate could tremble." — Silius Italicus, Punica, Book I</div>
+    </div>
+
+  </div>
+</div>
+
+<!-- Side Panel -->
+<div id="panel">
+  <button id="panel-close" onclick="closePanel()">✕</button>
+  <div id="panel-scroll">
+    <div class="panel-type" id="panel-type"></div>
+    <div id="panel-name"></div>
+    <div class="panel-coords" id="panel-coords"></div>
+    <div id="panel-summary"></div>
+    <div id="panel-quote-block"></div>
+    <div class="panel-source-line" id="panel-source"></div>
+    <div class="panel-divider"></div>
+    <div class="timeline-title">— Timeline</div>
+    <div class="timeline" id="panel-timeline"></div>
+    <div class="panel-divider"></div>
+    <div class="conn-title" id="conn-title">— Connected Locations</div>
+    <div id="panel-connections"></div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// ── DATA ──────────────────────────────────────────────────────────────────
+const LOCATIONS = {
+
+  // ── CARTHAGINIAN WORLD ────────────────────────────────────────────────
+
+  carthage: {
+    name: "Carthage",
+    lat: 36.85, lng: 10.32,
+    type: "city", typeLabel: "Carthaginian Capital",
+    minZoom: 4,
+    summary: "Carthage was one of the ancient world's superpowers — a Phoenician colony founded (by tradition) in 814 BC that became the dominant commercial empire of the western Mediterranean. Its population reached 400,000. Its navy ruled the sea. When Hamilcar Barca, Hannibal's father, lost the First Punic War (264–241 BC) and surrendered Sicily to Rome, it was the defining humiliation of Carthaginian history. Hamilcar reconquered Spain to rebuild Carthage's power. His son Hannibal was born around 247 BC — just as the First Punic War was being lost. 'Hannibal' in Phoenician means 'grace of Baal.' His father's name 'Hamilcar' means 'brother of Melqart,' the Phoenician Hercules.",
+    quote: "When Hannibal, as a boy of nine, was begging his father with boyish tricks to take him to Spain, Hamilcar... declared he would take him. Then Hamilcar led him to the altar, and bade him lay his hand on the sacrifice and swear that, as soon as he was old enough, he would be an enemy of Rome.",
+    source: "Livy, Ab Urbe Condita, Book 21",
+    timeline: [
+      { date: "814 BC", event: "Carthage founded by Phoenician settlers from Tyre. Queen Dido's city grows into a Mediterranean commercial empire." },
+      { date: "264–241 BC", event: "First Punic War. Rome and Carthage fight for Sicily for 23 years. Carthage loses. Sicily goes to Rome." },
+      { date: "247 BC", event: "Hannibal Barca born. His father Hamilcar — undefeated in the field — is consumed with plans for revenge." },
+      { date: "237 BC", event: "Hamilcar leaves for Spain with an army and nine-year-old Hannibal. The boy swears undying enmity to Rome on the altar." },
+      { date: "229 BC", event: "Hamilcar drowns crossing a Spanish river during battle. Hasdrubal (Hannibal's brother-in-law) takes command. Cartagena founded." },
+      { date: "221 BC", event: "Hasdrubal assassinated. Hannibal, age 26, acclaimed commander by acclamation of the troops. He immediately plans his Italian strategy." },
+      { date: "146 BC", event: "Carthage destroyed by Rome after the Third Punic War. The city is burned, leveled, and (by legend) the earth salted. All Carthaginian libraries and records lost to history." }
+    ],
+    connections: [
+      { to: "cartagena",    reason: "Hasdrubal built Cartagena as Carthage's Spanish capital; Hannibal's base" },
+      { to: "zama",         reason: "Hannibal returned to defend Carthage at Zama — the war's final battle" }
+    ]
+  },
+
+  cartagena: {
+    name: "Carthago Nova (Cartagena)",
+    lat: 37.60, lng: -0.99,
+    type: "city", typeLabel: "Hannibal's Base — Hispania",
+    minZoom: 4,
+    summary: "Carthago Nova — 'New Carthage,' modern Cartagena — was the operational heart of Carthaginian Spain. Founded by Hasdrubal around 228 BC, it had the finest natural harbor on the Iberian coast, sat atop silver mines so productive they financed the entire Spanish enterprise, and could be defended on three sides by the sea. This was where Hannibal assembled his army for the march to Italy. His initial force: 90,000 infantry, 12,000 cavalry, and 37 war elephants. Before crossing the Pyrenees he released 10,000 Iberian troops who had no desire to march to Italy, and left his brother Hasdrubal behind with another 15,000 to hold Spain.",
+    quote: "He led out of winter quarters his forces which he had got ready during the winter, and marched to New Carthage. There he set out on his march with 90,000 infantry and 12,000 cavalry.",
+    source: "Polybius, Histories, Book III",
+    timeline: [
+      { date: "228 BC", event: "Hasdrubal founds Carthago Nova on a sheltered peninsula with silver mines nearby. Immediately becomes the wealthiest city in Spain." },
+      { date: "221 BC", event: "Hannibal takes command. Uses Cartagena as HQ. Subdues remaining independent Iberian tribes." },
+      { date: "Spring 218 BC", event: "Hannibal musters his army at Cartagena. Reviews 90,000 infantry, 12,000 cavalry, 37 elephants. The march to Italy begins." },
+      { date: "218 BC", event: "Hasdrubal left behind with 15,000 troops to defend Spain. A separate Carthaginian fleet guards Carthage itself." },
+      { date: "206 BC", event: "Scipio Africanus captures Cartagena from the Carthaginians — the city is taken in a single day by exploiting a tidal anomaly." }
+    ],
+    connections: [
+      { to: "carthage",   reason: "Hannibal's command flowed from Carthage's authority through this base" },
+      { to: "saguntum",   reason: "Siege of Saguntum launched from Cartagena; triggered the war" },
+      { to: "pyrenees",   reason: "The march to Italy began here and headed north through Spain" }
+    ]
+  },
+
+  // ── THE MARCH ─────────────────────────────────────────────────────────
+
+  saguntum: {
+    name: "Saguntum (Sagunto), Spain",
+    lat: 39.68, lng: -0.28,
+    type: "siege", typeLabel: "Siege — The War's Trigger",
+    minZoom: 5,
+    summary: "Saguntum was a prosperous Iberian city on the Mediterranean coast, allied to Rome — and its eight-month siege by Hannibal in 219 BC was the match that lit the Second Punic War. The city was technically south of the Ebro River (in what most diplomats considered Carthaginian territory per the Ebro Treaty of 226 BC), which gave Hannibal diplomatic cover. Rome protested. Hannibal ignored them. The siege itself was brutal — Hannibal was wounded by a javelin in the thigh early in the assault and had to be carried from the field. The city finally fell in late 219 BC. When the walls were breached, the inhabitants burned their valuables and killed their own families rather than be enslaved. Rome declared war on Carthage in spring 218 BC.",
+    quote: "As the walls were being battered, and a breach could be seen opening, the Saguntines piled all their gold and silver in a heap in the Forum, built a great funeral pyre, and cast themselves and their wealth together into the flames.",
+    source: "Livy, Ab Urbe Condita, Book 21",
+    timeline: [
+      { date: "226 BC", event: "Ebro Treaty: Carthage agrees not to cross the Ebro River in arms. Saguntum is south of the Ebro — a legal grey zone." },
+      { date: "220 BC", event: "Saguntum appeals to Rome amid internal unrest. Rome declares itself Saguntum's protector." },
+      { date: "219 BC — Spring", event: "Hannibal besieges Saguntum. Rome sends ambassadors to Hannibal and then to Carthage. Both ignore them." },
+      { date: "219 BC — Summer", event: "Hannibal wounded by a javelin to the thigh. Carried from the field. The siege continues." },
+      { date: "219 BC — Autumn", event: "Saguntum falls after 8 months. Inhabitants burn their goods and kill their families." },
+      { date: "218 BC — Spring", event: "Rome declares war on Carthage. Hannibal begins the march to Italy." }
+    ],
+    connections: [
+      { to: "cartagena", reason: "Hannibal launched the siege from his Spanish base" },
+      { to: "pyrenees",  reason: "After Saguntum fell, Hannibal marched north to cross the Pyrenees" }
+    ]
+  },
+
+  pyrenees: {
+    name: "The Pyrenees Crossing",
+    lat: 42.57, lng: 1.73,
+    type: "route", typeLabel: "March Waypoint — Spain to Gaul",
+    minZoom: 5,
+    summary: "In late spring 218 BC, Hannibal's army — still 90,000 strong — crossed the Pyrenees through the mountain passes near modern-day Perthus. But before he crossed, Hannibal made a ruthless calculation. He released 10,000 Iberian troops who refused to march into Italy — men with no stake in a foreign war. He left another 11,000 under his general Hanno to garrison the passes. He entered Gaul with approximately 59,000 infantry, 9,000 cavalry, and 37 elephants. He knew the local Pyrenean tribes and bribed some, fought others. This was only the first of three great geographical obstacles before he could reach Italy.",
+    quote: "When he arrived at the foot of the Pyrenees he dismissed all his Carpetanian soldiers — some 3,000 in number — who showed signs of disaffection... He was afraid that if they showed a reluctance to proceed and this spread to the rest of the army, the whole enterprise would be endangered.",
+    source: "Polybius, Histories, Book III",
+    timeline: [
+      { date: "May 218 BC", event: "Army departs Cartagena. Crosses northern Spain fighting through hostile Celtic tribes." },
+      { date: "June 218 BC", event: "Arrives at Pyrenees. Hannibal releases 10,000 disaffected Iberians. Leaves 11,000 under Hanno to hold the passes." },
+      { date: "June 218 BC", event: "Crosses the Pyrenees into Gaul with 59,000 infantry, 9,000 cavalry, 37 elephants." },
+      { date: "July 218 BC", event: "Marches through Gaul along the Mediterranean coast toward the Rhône." }
+    ],
+    connections: [
+      { to: "cartagena",    reason: "The long march from Cartagena's assembly point reached the Pyrenees in June 218 BC" },
+      { to: "rhone",        reason: "After the Pyrenees, Hannibal raced east across southern France to the Rhône" }
+    ]
+  },
+
+  rhone: {
+    name: "The Rhône Crossing",
+    lat: 43.73, lng: 4.63,
+    type: "route", typeLabel: "March Waypoint — Rhône River",
+    minZoom: 5,
+    summary: "The Rhône crossing in late summer 218 BC was a feat of improvised engineering. The Volcae tribe had massed on the far bank to oppose the crossing. Hannibal bought or requisitioned every boat along a long stretch of river. He sent his general Hanno with a cavalry force on a two-day upstream march to find a ford, cross, and attack the Volcae from behind. The signal was smoke. When the Volcae scrambled to meet Hanno's attack from behind, Hannibal's main force crossed under reduced opposition. The elephants were the real problem — they terrified the boats. Handlers built enormous earth-covered rafts made to look like land and led the elephants onto them. Some elephants panicked, fell into the current, and swam. None drowned. Days after the crossing, a Roman fleet under Consul Scipio arrived at the Rhône mouth. His cavalry fought Hannibal's Numidian scouts and was driven back. He had missed Hannibal by three days. Scipio sailed back to Italy to wait. He would meet Hannibal again at the Trebia.",
+    quote: "He ordered all the boats to be lashed together and covered with earth, so that the elephants, believing themselves to be on solid ground, walked aboard. Then the rafts were towed off from shore.",
+    source: "Polybius, Histories, Book III",
+    timeline: [
+      { date: "Aug 218 BC", event: "Hannibal reaches the Rhône. The Volcae hold the far bank with a large force." },
+      { date: "Aug 218 BC", event: "Hanno leads cavalry upstream to ford and flank the Volcae. Two days upstream." },
+      { date: "Aug 218 BC", event: "Smoke signal from Hanno. Hannibal's boats cross while Volcae scatter. The river secured." },
+      { date: "Aug 218 BC", event: "Elephants crossed on earth-covered rafts. Some fall in and swim across. All survive." },
+      { date: "Aug 218 BC", event: "Roman consul Scipio arrives at the Rhône mouth with his fleet. Three days too late." },
+      { date: "Aug 218 BC", event: "Scipio's cavalry fights Hannibal's Numidians. Driven back. Scipio sails for Italy to wait." }
+    ],
+    connections: [
+      { to: "pyrenees", reason: "The crossing followed the sprint across southern France from the Pyrenees" },
+      { to: "alps",     reason: "After the Rhône, Hannibal turned northeast toward the Alps" },
+      { to: "trebia",   reason: "Scipio, who missed Hannibal here, sailed to Italy and would face him at the Trebia" }
+    ]
+  },
+
+  alps: {
+    name: "The Alps Crossing",
+    lat: 44.65, lng: 7.10,
+    type: "route", typeLabel: "March Waypoint — The Alps",
+    minZoom: 5,
+    summary: "The Alps crossing in October 218 BC is the most famous military feat of the ancient world — and one of the most debated. The exact route has been argued for 2,000 years. Modern geological and archaeological research (including analysis of disturbed peat, horse dung deposits, and the mass churning of terrain) now points strongly to the Col de la Traversette, a 10,000-foot pass on the French-Italian border. Hannibal's army crossed in 15 days. The mountains were already in early winter snowpack. Mountain tribes — the Allobroges and Gaesatae — ambushed them at narrow passes, rolling boulders onto the column from above. At one point, a massive rock-fall blocked the road. Livy and Polybius both record that Hannibal used vinegar, poured on heated rocks, to crack the boulders and widen the path. At the summit, Hannibal halted for two days, let the stragglers catch up, and gave a speech: he pointed to the Italian plains visible in the distance and told his men 'you are now scaling the very walls of Italy — the rest of the road will be downhill and level.' He arrived in Italy with 20,000 infantry, 6,000 cavalry, and a handful of surviving elephants. He had lost 36,000 men in the mountains.",
+    quote: "After covering the distance in fifteen days, they arrived at the plains of the Po valley. Throughout the march they had suffered greatly from the difficulty of the terrain and from attacks by the mountain tribes, and they arrived with their forces much reduced in numbers.",
+    source: "Polybius, Histories, Book III",
+    timeline: [
+      { date: "Oct 218 BC", event: "Hannibal begins Alps crossing. 15 days. Early snowfall. Temperature well below freezing at altitude." },
+      { date: "Oct 218 BC", event: "Ambush by Allobroges at a narrow defile. Rear guard nearly destroyed. Baggage train attacked." },
+      { date: "Oct 218 BC", event: "Road blocked by rockslide. Engineers heat the rock with fire, pour vinegar, crack and clear it." },
+      { date: "Oct 218 BC", event: "Summit reached. Hannibal halts two days. Points to Po valley below. Speaks to his troops." },
+      { date: "Oct 218 BC", event: "Descent. Treacherous ice. Animals slip and fall. Men slide. More losses in descent than ascent." },
+      { date: "Oct/Nov 218 BC", event: "Italy reached. 20,000 infantry, 6,000 cavalry. 36,000 men left in the mountains. The Po valley lies open." }
+    ],
+    connections: [
+      { to: "rhone",   reason: "The Rhône crossing led directly to the Alpine approach" },
+      { to: "trebia",  reason: "From the Alps, Hannibal descended into the Po valley and immediately defeated Rome at the Trebia" }
+    ]
+  },
+
+  // ── BATTLES IN ITALY ──────────────────────────────────────────────────
+
+  trebia: {
+    name: "Battle of the Trebia",
+    lat: 45.05, lng: 9.52,
+    type: "battle", typeLabel: "Battle — December 218 BC",
+    minZoom: 4,
+    summary: "The Battle of the Trebia, fought in December 218 BC, was Hannibal's first full-scale victory in Italy — and a masterclass in tactical deception. The Roman consul Sempronius Longus was aggressive and impatient; Hannibal used both qualities against him. The night before battle, Hannibal ordered his men to eat, warm themselves by fires, and oil their bodies against the cold. At dawn he sent his Numidian cavalry to provoke the Roman camp. Sempronius, hungry for a fight, sent out his cavalry and then his entire army before breakfast, into a freezing dawn. His men waded the ice-cold Trebia river, emerged soaked and shivering, and advanced into battle. Mago, Hannibal's youngest brother, had hidden 2,000 cavalry in the river reeds on the flank. When the Romans were fully engaged, Mago's force erupted from behind. The Roman flanks disintegrated. The center — 10,000 men — was the only unit to fight through and escape. 28,000 Romans were destroyed. Hannibal lost a few hundred men.",
+    quote: "Hannibal had prepared for the battle in advance: his men had rubbed themselves with oil, eaten well, and warmed their hands by fire. The Romans came on fasting and shivering, their weapons already wet from the river crossing.",
+    source: "Polybius, Histories, Book III",
+    timeline: [
+      { date: "Nov 218 BC", event: "Battle of Ticinus (skirmish). Roman consul Scipio defeated and wounded. His teenage son saves his life — the future Scipio Africanus." },
+      { date: "Dec 218 BC", event: "Hannibal positions himself near the Trebia. Mago's 2,000 cavalry hidden in the riverbed." },
+      { date: "Dec 218 BC — Dawn", event: "Numidian cavalry taunts the Roman camp at dawn. Sempronius, eager to fight, sends his army out without breakfast." },
+      { date: "Dec 218 BC — Morning", event: "Roman army wades the Trebia in near-freezing water. They arrive soaked and half-frozen on the far bank." },
+      { date: "Dec 218 BC — Battle", event: "Armies engage. Hannibal's flanks wrap around. Mago explodes from ambush into the Roman rear." },
+      { date: "Dec 218 BC — Aftermath", event: "Roman flanks destroyed. Center fights through — 10,000 escape. 28,000 Romans dead or captured." }
+    ],
+    connections: [
+      { to: "alps",           reason: "Hannibal descended from the Alps and won Trebia within weeks" },
+      { to: "lake_trasimene", reason: "Trebia opened all of northern Italy; Hannibal moved south toward Trasimene" },
+      { to: "rhone",          reason: "Scipio who missed Hannibal at the Rhône commanded at Ticinus before Trebia" }
+    ]
+  },
+
+  lake_trasimene: {
+    name: "Battle of Lake Trasimene",
+    lat: 43.13, lng: 12.06,
+    type: "battle", typeLabel: "Battle — June 217 BC",
+    minZoom: 4,
+    summary: "Lake Trasimene was the greatest ambush in military history. In June 217 BC, Hannibal lured the Roman consul Gaius Flaminius — impetuous, politically ambitious, contemptuous of caution — into a narrow valley between steep hills and the lake. Hannibal had marched his army through the Arno marshes, a four-day nightmare through flooded terrain where horses waded chest-deep and men slept on the bodies of dead pack animals. He lost an eye to disease crossing the swamps. Then he devastated Etruria — burning farms and villages — to enrage Flaminius into following. It worked. On a misty June morning, Flaminius marched his army of 30,000 into the valley without scouting. Hannibal had hidden 40,000 troops in the hills above, stretched in an L-shape for three miles. The signal came. Every Roman position was hit simultaneously. In three hours, 15,000 Romans were killed — including Flaminius himself, cut down in the melee. Another 15,000 were captured. The fighting was so intense that when an earthquake struck during the battle, neither side noticed.",
+    quote: "Such was the confusion and disorder that, when an earthquake overthrew large portions of several Italian cities, altered the courses of rivers, and brought the sea into rivers, no one in the battle felt it at all.",
+    source: "Livy, Ab Urbe Condita, Book 22",
+    timeline: [
+      { date: "Spring 217 BC", event: "Hannibal marches south from Po valley through the Arno marshes — four days in flooded terrain. He loses an eye to conjunctivitis." },
+      { date: "May 217 BC", event: "Hannibal devastates Etruria — burning estates, pillaging farms — within sight of Flaminius's camp to provoke him." },
+      { date: "Jun 217 BC — Night", event: "Hannibal positions his entire army — 40,000 men — hidden in the hills above the lake road. Cavalry blocks the exit." },
+      { date: "Jun 21, 217 BC — Dawn", event: "Flaminius marches into the valley at dawn in heavy morning fog. No scouts sent ahead." },
+      { date: "Jun 21, 217 BC — Ambush", event: "When the Roman column is fully inside, Hannibal gives the signal. All units attack simultaneously along the entire line." },
+      { date: "Jun 21, 217 BC — 3 Hours", event: "15,000 Romans killed (including Flaminius). 15,000 captured. An earthquake hits during the battle — unnoticed by anyone." }
+    ],
+    connections: [
+      { to: "trebia",  reason: "Trebia opened the road south; Trasimene was the next annihilation" },
+      { to: "cannae",  reason: "After Trasimene, Hannibal moved southeast — the road to Cannae lay open" },
+      { to: "rome",    reason: "After Trasimene, only Fabius Maximus stood between Hannibal and Rome" }
+    ]
+  },
+
+  cannae: {
+    name: "Battle of Cannae",
+    lat: 41.30, lng: 16.13,
+    type: "battle", typeLabel: "Battle — August 2, 216 BC",
+    minZoom: 4,
+    summary: "Cannae is the most studied battle in the history of warfare. On August 2, 216 BC, Hannibal destroyed a Roman army of 86,000 — the largest Rome had ever assembled — with 50,000 of his own troops. His formation was the invention: he placed his weakest troops, the Gauls and Iberians, in the center bulging forward. His best African infantry he placed on the flanks, folded back. His elite cavalry under Hasdrubal held the left; Numidians the right. The Romans packed their men dense and drove into the Carthaginian center — exactly as Hannibal intended. The center bent back, bowing inward, drawing the Romans deeper, squeezing them denser. The flanks held and rotated inward. Hasdrubal's cavalry crushed the Roman cavalry opposite, rode around the rear, hit the Roman allied cavalry from behind, then turned to hit the Roman infantry from behind. The trap closed. 86,000 Romans were packed so tightly they could not raise their swords. The slaughter lasted hours. 50,000–70,000 Roman soldiers were killed in a single afternoon. Among the dead: one consul, 80 senators, 2 quaestors, 29 of 48 military tribunes, and hundreds of equestrian officers. It was the single deadliest day in Roman history. Every military academy in the world still teaches it.",
+    quote: "Maharbal said to Hannibal: 'Give me the cavalry and within five days I will plant the victorious standard on the Capitol. Follow me with infantry. I will meet you there.' When Hannibal refused, Maharbal said: 'The gods have not given all things to the same man, Hannibal. You know how to conquer; you do not know how to make use of a victory.'",
+    source: "Livy, Ab Urbe Condita, Book 22",
+    timeline: [
+      { date: "216 BC — Summer", event: "Rome raises an army of 86,000 — the largest in Roman history. Consuls Paullus (cautious) and Varro (aggressive) share command." },
+      { date: "Aug 1, 216 BC", event: "Armies deploy near Cannae on the Aufidus river. Hannibal's Gauls and Iberians in the center. African infantry on the flanks, angled back." },
+      { date: "Aug 2, 216 BC — Dawn", event: "Battle begins. Romans pack their infantry deep and drive into the Carthaginian center." },
+      { date: "Aug 2, 216 BC — Morning", event: "The center bends backward. Romans push deeper, packed tighter. The flanks begin rotating in." },
+      { date: "Aug 2, 216 BC — Midday", event: "Hasdrubal's cavalry destroys the Roman cavalry, rides behind the Roman infantry. Mago closes the rear. The encirclement is complete." },
+      { date: "Aug 2, 216 BC — Afternoon", event: "50,000–70,000 Romans killed. Consul Paullus dead. 80 senators dead. 3,500 rings stripped from dead equestrians and sent to Carthage." },
+      { date: "Aug 216 BC", event: "Capua and much of southern Italy defect to Hannibal. Embassies from Greek cities arrive. Philip V of Macedon sends envoys. Hannibal is at the height of his power." }
+    ],
+    connections: [
+      { to: "lake_trasimene", reason: "Trasimene was the prelude; Cannae was the masterpiece" },
+      { to: "capua",          reason: "Capua immediately defected after Cannae — and would be Hannibal's downfall" },
+      { to: "rome",           reason: "Hannibal chose not to march on Rome after Cannae — the fateful decision" },
+      { to: "nola",           reason: "Nola was the first place Hannibal was stopped after Cannae" }
+    ]
+  },
+
+  // ── ITALIAN CAMPAIGN ──────────────────────────────────────────────────
+
+  capua: {
+    name: "Capua",
+    lat: 41.09, lng: 14.21,
+    type: "city", typeLabel: "City — The Defection",
+    minZoom: 5,
+    summary: "Capua was the second city of Italy — wealthy, proud, resentful of Rome's dominance. After Cannae, Capua threw open its gates to Hannibal. He wintered there in 216 BC. Roman historians later wrote that the city's luxury — its wine, women, banquets, and baths — softened his iron army in a way no Roman general had been able to. The phrase 'Capua was Hannibal's Cannae' became proverbial: the pleasures of Capua did what Roman arms could not. Modern historians debate this — the army that fought for years afterward remained formidable. But Rome patiently strangled Capua. When Hannibal marched on Rome in 211 BC to force relief of the siege, the Senate didn't flinch. Capua fell. Its leading citizens were executed. Its people were enslaved. The city was stripped of all rights.",
+    quote: "Capua, with its luxury and its pleasures, was more dangerous to Hannibal than the armies of Rome. There he lost the edge of his sword, there his soldiers forgot that they were soldiers.",
+    source: "Livy, Ab Urbe Condita, Book 23",
+    timeline: [
+      { date: "216 BC — Autumn", event: "Capua defects to Hannibal after Cannae. Other Samnite and southern Italian peoples follow." },
+      { date: "216–215 BC", event: "Hannibal winters in Capua. Roman historians say luxury weakened his troops. He holds court." },
+      { date: "215–212 BC", event: "Roman forces slowly tighten around Capua. Hannibal cannot hold the entire south while defending Capua." },
+      { date: "211 BC", event: "Romans besiege Capua. Hannibal marches on Rome itself to force relief. Rome doesn't crack." },
+      { date: "211 BC", event: "Hannibal turns back from Rome. Capua falls. Capuan senators commit suicide or are executed. Citizens enslaved." }
+    ],
+    connections: [
+      { to: "cannae", reason: "Cannae triggered Capua's defection; its fall was Hannibal's turning point" },
+      { to: "rome",   reason: "Hannibal marched on Rome from Capua to relieve the siege — and turned back" },
+      { to: "nola",   reason: "Nola, nearby, held for Rome even as Capua fell — Marcellus's great stand" }
+    ]
+  },
+
+  rome: {
+    name: "Rome — 'Hannibal at the Gates'",
+    lat: 41.90, lng: 12.49,
+    type: "city", typeLabel: "Capital — Hannibal Ad Portas",
+    minZoom: 4,
+    summary: "In 211 BC, Hannibal made his most audacious gamble: he marched his army directly to the walls of Rome — 'Hannibal ad portas' — to force the Senate to abandon the siege of Capua and come to the city's defense. He rode to within a mile of the walls, according to Livy, and threw a javelin over them. The Senate did not flinch. They kept their armies around Capua. Inside Rome, the land on which Hannibal's camp stood was reportedly put up for public auction — and sold at its full normal price. Not discounted. It was Rome's greatest psychological moment of the war: telling Hannibal, through a real estate transaction, that his presence did not frighten them. Hannibal turned around. Capua fell days later. It was the beginning of the end of his Italian campaign.",
+    quote: "During the very days when Hannibal was at the gates, a detachment of Roman soldiers was sold by auction as was usual, and went forth by the road through his very camp without anyone's concern.",
+    source: "Livy, Ab Urbe Condita, Book 26",
+    timeline: [
+      { date: "218–211 BC", event: "For seven years, Hannibal campaigns through Italy. Rome refuses pitched battle. Fabius Maximus's strategy of delay bleeds his allies." },
+      { date: "211 BC", event: "Rome besieges Capua. Hannibal marches north to force relief. He camps in sight of the Capitoline." },
+      { date: "211 BC", event: "Hannibal rides to the Colline Gate. Throws his javelin (Silius Italicus). The Senate refuses to recall armies from Capua." },
+      { date: "211 BC", event: "The land beneath Hannibal's camp is sold at public auction in Rome — at full market price." },
+      { date: "211 BC", event: "Hannibal turns south. Capua falls days later. His southern Italian alliance begins to crumble." },
+      { date: "207 BC", event: "Hasdrubal (Hannibal's brother) crosses the Alps to reinforce him. Killed at the Metaurus River. His head is thrown into Hannibal's camp." }
+    ],
+    connections: [
+      { to: "capua",   reason: "Hannibal marched on Rome to relieve the siege of Capua" },
+      { to: "cannae",  reason: "After Cannae, many thought Hannibal would march on Rome immediately" },
+      { to: "zama",    reason: "Rome survived; the war eventually ended at Zama" }
+    ]
+  },
+
+  nola: {
+    name: "Nola",
+    lat: 40.92, lng: 14.53,
+    type: "standoff", typeLabel: "Battle — Hannibal Checked",
+    minZoom: 6,
+    summary: "Nola is one of the most important and least-known turning points of the war. While Hannibal seemed invincible and all of southern Italy was falling to him, the Roman general Marcus Claudius Marcellus fought him to a standstill at Nola — not once but three times (216, 215, and 214 BC). Marcellus was the anti-Fabius: where Fabius avoided battle, Marcellus attacked. His battles at Nola were the first times Hannibal's forces were actually pushed back in the field in Italy. They were not decisive victories, but they shattered the myth of Hannibal's invincibility. Marcellus earned the nickname 'the Sword of Rome' — while Fabius was 'the Shield.' Together, their contrasting strategies held Rome together.",
+    quote: "Hannibal had been accustomed to victory; Marcellus accustomed him to not being always victorious.",
+    source: "Livy, Ab Urbe Condita, Book 23",
+    timeline: [
+      { date: "216 BC", event: "First Battle of Nola. Marcellus sallies from the city with his legion. Hannibal's forces pushed back. First time Hannibal is checked in Italy." },
+      { date: "215 BC", event: "Second Battle of Nola. Hannibal tries again. Again repulsed. Marcellus holds." },
+      { date: "214 BC", event: "Third Battle of Nola. More inconclusive. But Nola never falls to Hannibal." },
+      { date: "214–212 BC", event: "Marcellus sieges Syracuse — which defected to Carthage after Cannae. Archimedes' war machines delay him for years." },
+      { date: "208 BC", event: "Marcellus killed in an ambush by Numidian cavalry during a reconnaissance. Hannibal reportedly buries him with full honors." }
+    ],
+    connections: [
+      { to: "capua",  reason: "Capua fell to Hannibal nearby while Nola held for Rome" },
+      { to: "cannae", reason: "Nola was the first check after the Cannae disaster" }
+    ]
+  },
+
+  tarentum: {
+    name: "Tarentum (Taranto)",
+    lat: 40.47, lng: 17.23,
+    type: "siege", typeLabel: "Betrayal — Port City",
+    minZoom: 5,
+    summary: "Tarentum — the great Greek city on the heel of Italy's boot, once colonized by Sparta — fell to Hannibal in 212 BC through internal betrayal. A pro-Carthaginian faction of Tarentine aristocrats opened the gates at night. Hannibal's troops poured in. But the Roman garrison held the citadel, which commanded the harbor mouth. Hannibal and the Tarentines devised an ingenious solution: they hauled their fleet overland, on wheeled wagons, past the citadel to the open sea, bypassing the Roman naval blockade entirely. For three years Tarentum was Hannibal's most important port. Then, in 209 BC, Fabius Maximus — the old 'Delayer' — retook the city using exactly the same method it had been lost: internal betrayal. A Bruttian officer in the Tarentine garrison was bribed. Fabius entered at night. The city was sacked. Fabius kept the plunder and made a famous cold joke: 'the gods wanted the Tarentines to be punished.'",
+    quote: "Fabius kept for himself the plunder and the slaves taken from the city. When someone asked what was to be done with the Tarentine gods — the captured statues — he replied: 'Let us leave the Tarentines their angry gods.'",
+    source: "Plutarch, Life of Fabius Maximus",
+    timeline: [
+      { date: "212 BC — Night", event: "Pro-Carthaginian faction opens Tarentum's gates to Hannibal. Roman garrison retreats to the citadel." },
+      { date: "212 BC", event: "Roman citadel holds, blocking the harbor. Hannibal and Tarentines haul their ships overland past the citadel on wheeled wagons." },
+      { date: "212–209 BC", event: "Tarentum serves as Hannibal's chief port. Reinforcements and supplies arrive from Carthage." },
+      { date: "209 BC", event: "Fabius Maximus negotiates with a Bruttian officer in the garrison. Enters Tarentum by night. City sacked." },
+      { date: "209 BC", event: "30,000 citizens sold into slavery. Fabius keeps the profits. Quips: 'Leave the Tarentines their angry gods.'" }
+    ],
+    connections: [
+      { to: "capua",   reason: "Both Capua and Tarentum were Hannibal's major Italian allies; both eventually fell" },
+      { to: "cannae",  reason: "Tarentum defected in the wake of Cannae's devastation of Roman prestige" }
+    ]
+  },
+
+  // ── THE END: AFRICA ───────────────────────────────────────────────────
+
+  utica: {
+    name: "Utica, North Africa",
+    lat: 37.07, lng: 10.04,
+    type: "city", typeLabel: "Scipio's African Base",
+    minZoom: 5,
+    summary: "When Scipio Africanus landed in Africa in 204 BC, he established his base at Utica — an ancient Phoenician city north of Carthage, and a Carthaginian ally willing to negotiate with Rome. From Utica, Scipio conducted the most audacious move of the African campaign: in 203 BC, he burned the Carthaginian and Numidian camps at night while they were sleeping, killing thousands, then devastated the surrounding countryside. Hannibal was recalled from Italy after 15 years. He arrived in Africa for the first time in his adult life — summoned home to defend the country he had left as a teenager. Scipio and Hannibal met before the battle of Zama for a personal conference — one of history's most remarkable encounters between opposing commanders.",
+    quote: "Scipio and Hannibal met between the battle lines with a few horsemen. The two greatest generals of the age, not only of their own time but of all memory, stood and regarded each other in silence for a long time.",
+    source: "Livy, Ab Urbe Condita, Book 30",
+    timeline: [
+      { date: "204 BC", event: "Scipio lands in Africa with two legions. Utica besieged but holds. Scipio builds a base." },
+      { date: "203 BC", event: "Scipio burns the Carthaginian and Numidian camps at night. 30,000 killed or captured in the surprise attack." },
+      { date: "203 BC", event: "Hannibal recalled from Italy. He has been in Italy for 15 years. He boards ships at Croton and sails for Africa." },
+      { date: "202 BC", event: "Scipio and Hannibal meet for a personal conference before battle. They speak through interpreters." },
+      { date: "202 BC", event: "No agreement reached. They return to their armies. The battle of Zama is set." }
+    ],
+    connections: [
+      { to: "zama",    reason: "Utica was Scipio's base; Zama was fought nearby" },
+      { to: "carthage",reason: "Utica sat north of Carthage; Scipio's proximity forced Hannibal's recall" }
+    ]
+  },
+
+  zama: {
+    name: "Battle of Zama",
+    lat: 35.83, lng: 9.00,
+    type: "defeat", typeLabel: "Final Battle — Hannibal Defeated",
+    minZoom: 4,
+    summary: "Zama, fought on October 19, 202 BC, was the last major battle of the Second Punic War — and the only one Hannibal ever lost. Scipio had studied Hannibal's methods and reversed them with devastating precision. Hannibal brought 80 war elephants — the largest war elephant force ever assembled in the western Mediterranean. Scipio's men had trained to open lanes in their formation, blowing trumpets to stampede the elephants back through Carthaginian lines. It worked. The elephant charge became a disaster for Hannibal. Hannibal's best troops — the veterans who had survived 17 years in Italy — were held in reserve for the final push. The first two lines of Carthaginian infantry were routed. Masinissa, the Numidian king who had once supported Carthage and now fought for Rome, led his cavalry to destroy Hannibal's horse and swept back into the rear — precisely the move Hasdrubal had made at Cannae for Hannibal, now turned against him. The trap closed. Hannibal's veterans were surrounded and destroyed. Hannibal escaped on horseback. He reportedly wept. He had never tasted defeat in thirty years of war.",
+    quote: "Hannibal managed to escape with a few horsemen to Hadrumetum, after making every possible effort to keep his troops fighting that day, until he was overborne by the absolute impossibility of further resistance.",
+    source: "Polybius, Histories, Book XV",
+    timeline: [
+      { date: "202 BC — Morning", event: "Hannibal deploys 80 elephants in front. Scipio opens lanes in his lines. Trumpets sound." },
+      { date: "202 BC — Opening", event: "Elephants stampede — many through Hannibal's own lines. Numidian cavalry of both sides clash on the flanks." },
+      { date: "202 BC — Main Battle", event: "Three lines of Carthaginian infantry engage three Roman lines. Hannibal's first two lines, including Gauls and Ligurians, are routed." },
+      { date: "202 BC — Crisis", event: "Masinissa's Numidian cavalry (Roman side) destroys Carthaginian cavalry. Rides around to hit the Carthaginian rear." },
+      { date: "202 BC — Final", event: "Hannibal's Italian veterans — surrounded front and rear — fight to the last. Most die where they stand." },
+      { date: "201 BC", event: "Peace treaty. Carthage surrenders its navy, pays 10,000 talents of silver, abandons Spain. Rome is the Mediterranean's dominant power." },
+      { date: "195 BC", event: "Rome demands Hannibal's surrender. He flees — to Antiochus III in Syria, then to Crete, then to Prusias in Bithynia." },
+      { date: "183 BC", event: "Roman envoys arrive to demand Hannibal. He takes poison from a ring he has carried for this purpose. 'Let us relieve the Romans of their long anxiety.'" }
+    ],
+    connections: [
+      { to: "cannae",   reason: "Zama reversed every element of Cannae — Scipio used Hannibal's own masterpiece against him" },
+      { to: "utica",    reason: "Scipio marched from his Utica base to Zama" },
+      { to: "carthage", reason: "Zama's defeat ended Carthage as an independent power" }
+    ]
+  }
+
+};
+
+// ── MARCH ROUTE ───────────────────────────────────────────────────────────
+const MARCH_ROUTE = [
+  [37.60, -0.99],  // Cartagena
+  [39.68, -0.28],  // Saguntum
+  [42.00,  1.20],  // Pyrenees approach
+  [42.57,  1.73],  // Pyrenees
+  [43.20,  3.50],  // Through southern Gaul
+  [43.73,  4.63],  // Rhône crossing
+  [44.30,  5.50],  // Northeast toward Alps
+  [44.65,  7.10],  // Alps
+  [44.85,  7.50],  // Alps descent
+  [45.05,  9.52],  // Trebia
+];
+const ITALY_ROUTE = [
+  [45.05,  9.52],  // Trebia
+  [43.90, 11.00],  // Through Apennines
+  [43.13, 12.06],  // Lake Trasimene
+  [42.20, 14.50],  // Down the Adriatic coast
+  [41.30, 16.13],  // Cannae
+  [41.09, 14.21],  // Capua
+  [41.90, 12.49],  // Rome gates
+  [40.92, 14.53],  // Nola
+  [40.47, 17.23],  // Tarentum
+];
+const AFRICA_ROUTE = [
+  [39.85, 16.10],  // Croton (embarkation)
+  [37.07, 10.04],  // Utica
+  [35.83,  9.00],  // Zama
+];
+
+// ── Connection colors ─────────────────────────────────────────────────────
+const TYPE_COLORS = {
+  battle:   '#e74c3c',
+  city:     '#7a8c6a',
+  route:    '#5dade2',
+  siege:    '#c8922a',
+  defeat:   '#9b59b6',
+  standoff: '#1abc9c',
+};
+
+// ── MAP INIT ──────────────────────────────────────────────────────────────
+const map = L.map('map', {
+  center: [39, 10],
+  zoom: 5,
+  minZoom: 3,
+  maxZoom: 12,
+  zoomControl: true,
+});
+
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+  attribution: '©OpenStreetMap ©CartoDB',
+  maxZoom: 19, subdomains: 'abcd',
+}).addTo(map);
+
+// Draw march routes
+function drawRoutes() {
+  const routeStyle = {
+    color: '#c8922a', weight: 1.8, opacity: 0.55,
+    dashArray: '8 12', className: 'animated-line',
+  };
+  L.polyline(MARCH_ROUTE, routeStyle).addTo(map);
+  L.polyline(ITALY_ROUTE, { ...routeStyle, opacity: 0.35 }).addTo(map);
+  L.polyline(AFRICA_ROUTE, { ...routeStyle, opacity: 0.45 }).addTo(map);
+}
+drawRoutes();
+
+map.on('zoomend', () => {
+  document.getElementById('zoom-val').textContent = map.getZoom();
+  updateMarkerVisibility();
+});
+
+// ── MARKERS ───────────────────────────────────────────────────────────────
+const markers = {};
+const connectionLines = [];
+let activeId = null;
+
+function makeIcon(type, zoom) {
+  const small = zoom < 6;
+  const emoji = {
+    battle:'⚔', city:'🏛', route:'◆', siege:'🔥', defeat:'☠', standoff:'🛡'
+  }[type] || '●';
+  return L.divIcon({
+    className: '',
+    html: `<div class="marker-pin marker-${type}${small?' marker-sm':''}"><span class="pin-icon">${emoji}</span></div>`,
+    iconSize: small ? [16,16] : [26,26],
+    iconAnchor: small ? [8,16] : [13,26],
+  });
+}
+
+function createMarkers() {
+  Object.entries(LOCATIONS).forEach(([id, loc]) => {
+    const m = L.marker([loc.lat, loc.lng], {
+      icon: makeIcon(loc.type, map.getZoom()), opacity: 0,
+    }).addTo(map);
+    m.on('click', () => openPanel(id));
+    markers[id] = m;
+  });
+  updateMarkerVisibility();
+}
+
+function updateMarkerVisibility() {
+  const z = map.getZoom();
+  Object.entries(LOCATIONS).forEach(([id, loc]) => {
+    const m = markers[id];
+    const visible = z >= loc.minZoom;
+    m.setOpacity(visible ? 1 : 0);
+    m.setIcon(makeIcon(loc.type, z));
+    m.getElement() && (m.getElement().style.pointerEvents = visible ? 'auto' : 'none');
+  });
+}
+
+// ── PANEL ─────────────────────────────────────────────────────────────────
+function openPanel(id) {
+  const loc = LOCATIONS[id];
+  if (!loc) return;
+  activeId = id;
+
+  document.getElementById('panel-type').textContent = `— ${loc.typeLabel}`;
+  document.getElementById('panel-name').textContent  = loc.name;
+  document.getElementById('panel-coords').textContent =
+    `${Math.abs(loc.lat).toFixed(2)}°${loc.lat>=0?'N':'S'}  ${Math.abs(loc.lng).toFixed(2)}°${loc.lng>=0?'E':'W'}`;
+  document.getElementById('panel-summary').textContent = loc.summary;
+
+  const qb = document.getElementById('panel-quote-block');
+  if (loc.quote) {
+    qb.innerHTML = `<div class="panel-quote">"${loc.quote}"</div>`;
+  } else { qb.innerHTML = ''; }
+
+  const src = document.getElementById('panel-source');
+  src.textContent = loc.source ? `— ${loc.source}` : '';
+
+  const tl = document.getElementById('panel-timeline');
+  tl.innerHTML = loc.timeline.map(t => `
+    <div class="tl-item">
+      <div class="tl-dot"></div>
+      <div class="tl-date">${t.date}</div>
+      <div class="tl-event">${t.event}</div>
+    </div>
+  `).join('');
+
+  const connDiv = document.getElementById('panel-connections');
+  if (loc.connections && loc.connections.length) {
+    document.getElementById('conn-title').style.display = 'block';
+    connDiv.innerHTML = loc.connections.map(c => `
+      <div class="conn-item" onclick="jumpTo('${c.to}')">
+        <span class="conn-arrow">→</span>
+        <div>
+          <div class="conn-name">${LOCATIONS[c.to] ? LOCATIONS[c.to].name : c.to}</div>
+          <div class="conn-reason">${c.reason}</div>
+        </div>
+      </div>
+    `).join('');
+  } else {
+    document.getElementById('conn-title').style.display = 'none';
+    connDiv.innerHTML = '';
+  }
+
+  clearLines();
+  if (loc.connections) drawLines(id, loc.connections);
+
+  document.body.classList.add('panel-open');
+  document.getElementById('panel-scroll').scrollTop = 0;
+  map.flyTo([loc.lat, loc.lng], Math.max(map.getZoom(), loc.minZoom + 1), { duration: 1 });
+}
+
+function closePanel() {
+  document.body.classList.remove('panel-open');
+  clearLines();
+  activeId = null;
+}
+
+function jumpTo(id) { openPanel(id); }
+
+// ── CONNECTION LINES ──────────────────────────────────────────────────────
+function drawLines(fromId, connections) {
+  const from = LOCATIONS[fromId];
+  connections.forEach(c => {
+    const to = LOCATIONS[c.to];
+    if (!to) return;
+    const color = TYPE_COLORS[from.type] || '#c8922a';
+    connectionLines.push(
+      L.polyline([[from.lat, from.lng], [to.lat, to.lng]], {
+        color, weight: 1.5, opacity: 0.5, dashArray: '5 9', className: 'animated-line',
+      }).addTo(map)
+    );
+  });
+}
+
+function clearLines() {
+  connectionLines.forEach(l => map.removeLayer(l));
+  connectionLines.length = 0;
+}
+
+// ── SOURCES PANEL ─────────────────────────────────────────────────────────
+function toggleSources() {
+  document.body.classList.toggle('sources-open');
+}
+
+// ── INIT ──────────────────────────────────────────────────────────────────
+createMarkers();
+
+map.on('click', function(e) {
+  if (!e.originalEvent.target.closest('.marker-pin')) closePanel();
+});
+</script>
+</body>
+</html>
